@@ -260,7 +260,7 @@ ol.tips{margin:0;padding-left:20px;color:var(--dim);font-size:15px}ol.tips li{ma
 <div id="toast" role="status"></div>
 
 <script>
-{
+(function(){
 // load libraries without blocking the page, trying a backup CDN if the first fails
 function loadLib(urls, test){
   return new Promise(res=>{
@@ -273,10 +273,11 @@ function loadLib(urls, test){
 }
 window.peerReady = loadLib(['https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js','https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js'], ()=>window.Peer);
 window.qrReady = loadLib(['https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js','https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js'], ()=>window.QRCode);
-}
+})();
 </script>
 <script>
-{
+// A function wrapper, not a bare { } block: older Safari loses block-scoped names inside functions declared in a block.
+(function(){
 const $ = s => document.querySelector(s);
 const LS = {get(k,d){try{const v=localStorage.getItem('hc.'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('hc.'+k,JSON.stringify(v))}catch(e){}}};
 const TEST = new URLSearchParams(location.search).has('test');
@@ -709,7 +710,7 @@ function route(){
 addEventListener('hashchange',()=>{ if(parsePair(location.hash)) route(); });
 window.peerReady.then(ok=>{ if(!ok) document.body.insertAdjacentHTML('afterbegin','<div class="card" style="margin:16px">Could not load the connection library. Check the internet connection and reload.</div>'); });
 route();
-}
+})();
 </script>
 </body>
 </html>
