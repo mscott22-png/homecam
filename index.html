@@ -9,6 +9,16 @@
 <meta name="apple-mobile-web-app-title" content="HomeCam">
 <meta name="theme-color" content="#0d0f11">
 <title>HomeCam</title>
+<script>
+// Plain ES5 on purpose: shows any script error on screen, even on old Safari.
+window.onerror = function (msg, src, line) {
+  var b = document.getElementById('err');
+  if (!b) { b = document.createElement('div'); b.id = 'err'; (document.body || document.documentElement).insertBefore(b, (document.body || document.documentElement).firstChild); }
+  b.style.cssText = 'background:#5a2420;color:#fff;padding:12px 16px;font:14px/1.4 -apple-system,sans-serif;white-space:pre-wrap';
+  b.textContent += 'Error: ' + msg + (line ? ' (line ' + line + ')' : '') + '\n';
+  if (b.textContent.indexOf('Browser:') < 0) b.textContent += 'Browser: ' + navigator.userAgent + '\n';
+};
+</script>
 <style>
 /* VOICE: calm, utilitarian, like a small piece of home hardware
    IDEA: a camera monitor: one big live picture, controls on a steel strip under it
@@ -115,7 +125,7 @@ ol.tips{margin:0;padding-left:20px;color:var(--dim);font-size:15px}ol.tips li{ma
 </svg>
 
 <!-- HOME -->
-<section id="home" hidden>
+<section id="home">
  <div class="wrap" style="padding-top:28px">
   <h1>HomeCam</h1>
   <p>Turn a spare iPhone into a live camera you can watch, hear and talk through from anywhere.</p>
@@ -249,8 +259,22 @@ ol.tips{margin:0;padding-left:20px;color:var(--dim);font-size:15px}ol.tips li{ma
 <div id="dim" hidden><div id="dimTxt">Camera running · tap to wake</div></div>
 <div id="toast" role="status"></div>
 
-<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+{
+// load libraries without blocking the page, trying a backup CDN if the first fails
+function loadLib(urls, test){
+  return new Promise(res=>{
+    let i=0;
+    const next=()=>{ if(test()) return res(true); if(i>=urls.length) return res(false);
+      const s=document.createElement('script'); s.src=urls[i++]; s.async=true;
+      s.onload=()=>{ if(test()) res(true); else next(); }; s.onerror=next; document.head.appendChild(s); };
+    next();
+  });
+}
+window.peerReady = loadLib(['https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js','https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js'], ()=>window.Peer);
+window.qrReady = loadLib(['https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js','https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js'], ()=>window.QRCode);
+}
+</script>
 <script>
 {
 const $ = s => document.querySelector(s);
@@ -332,6 +356,7 @@ const broadcastState = () => broadcast({type:'state', state:camState()});
 $('#camName').value = LS.get('camName','');
 $('#camStart').onclick = async () => {
   LS.set('camName', $('#camName').value.trim() || 'Camera'); unlockAudio();
+  if(!TEST && !(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)){ toast('This version of Safari cannot use the camera. Update the phone in Settings › General › Software Update, and open this page in Safari.',8000); return; }
   $('#camStart').disabled=true;
   try{ cam.stream = await getMedia(); }
   catch(e){ $('#camStart').disabled=false; toast('Camera blocked. In Settings › Safari, allow Camera and Microphone, then reload.',6000); return; }
@@ -345,12 +370,16 @@ $('#camStart').onclick = async () => {
 function renderPairing(){
   $('#camCode').textContent=camId.code; $('#camPin').textContent=camId.pin;
   const q=$('#qr'); q.innerHTML='';
-  if(window.QRCode){ try{ new QRCode(q,{text:pairLink(),width:180,height:180,correctLevel:QRCode.CorrectLevel.L}); }catch(e){ q.textContent='Link too long for a QR code. Use Send link.'; } }
+  if(!window.QRCode){ q.textContent='Loading QR code…'; window.qrReady.then(ok=>{ if(ok) renderPairing(); else q.textContent='QR code unavailable. Use Send link.'; }); return; }
+  { try{ new QRCode(q,{text:pairLink(),width:180,height:180,correctLevel:QRCode.CorrectLevel.L}); }catch(e){ q.textContent='Link too long for a QR code. Use Send link.'; } }
 }
 $('#camCopy').onclick=()=>navigator.clipboard.writeText(pairLink()).then(()=>toast('Link copied'),()=>toast('Copy failed'));
 $('#camShare').onclick=()=>{ if(navigator.share) navigator.share({title:'HomeCam',url:pairLink()}).catch(()=>{}); else $('#camCopy').click(); };
-function startPeer(){
+async function startPeer(){
   if(cam.peer) try{ cam.peer.destroy(); }catch(e){}
+  cam.peer=null;
+  if(!window.Peer){ setCamStatus('Loading the connection library…','warn'); if(!await window.peerReady){ setCamStatus("Couldn't load the connection library. Check this phone's internet connection, then reload the page."); return; } }
+  if(!cam.stream||cam.peer) return;
   const p=new Peer(PREFIX+camId.code,{config:{iceServers:DEFAULT_ICE.concat(extraIce())},debug:1});
   cam.peer=p;
   setCamStatus('Connecting to the pairing service…','warn');
@@ -533,10 +562,11 @@ function teardownLinks(){
   vw.peer=vw.conn=vw.call=null; vw.live=false;
 }
 function stopViewer(){ vw.active=false; teardownLinks(); const r=$('#remote'); r.srcObject=null; }
-function connectViewer(){
+async function connectViewer(){
   teardownLinks(); if(!vw.active) return;
   const ci=vw.cam; vw.gotWelcome=false;
   setV('Connecting…','Reaching '+(ci.name||'the camera'),'warn');
+  if(!window.Peer){ if(!await window.peerReady){ setV("Couldn't load the connection library.","Check this phone's internet connection, then reload the page.",'',true); return; } if(!vw.active||vw.peer) return; }
   const p=new Peer({config:{iceServers:DEFAULT_ICE.concat(ci.ice&&ci.ice.length?ci.ice:extraIce())},debug:1}); vw.peer=p;
   let unavailable=false;
   p.on('open',()=>{
@@ -677,7 +707,7 @@ function route(){
   show('home');
 }
 addEventListener('hashchange',()=>{ if(parsePair(location.hash)) route(); });
-if(!window.Peer){ document.body.insertAdjacentHTML('afterbegin','<div class="card" style="margin:16px">Could not load the connection library. Check the internet connection and reload.</div>'); }
+window.peerReady.then(ok=>{ if(!ok) document.body.insertAdjacentHTML('afterbegin','<div class="card" style="margin:16px">Could not load the connection library. Check the internet connection and reload.</div>'); });
 route();
 }
 </script>
