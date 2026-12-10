@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="HomeCam">
+<meta name="theme-color" content="#0d0f11">
+<title>HomeCam</title>
+<style>
+/* VOICE: calm, utilitarian, like a small piece of home hardware
+   IDEA: a camera monitor: one big live picture, controls on a steel strip under it
+   PICTURE: the live video itself fills the first screen
+   COLOUR and TYPE: near-black body, steel panels, white text, alarm red for live/rec/motion; system UI font
+   LAYOUT: one column on phones, picture first, controls in a wrapping grid below */
+:root{--bg:#0d0f11;--panel:#171a1e;--panel2:#20252a;--line:#2c3238;--ink:#eef1f3;--dim:#9aa3ab;--red:#e8251a;--ok:#4cc38a;--warn:#f0b429;color-scheme:dark}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;overflow-x:clip}
+body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);min-height:100vh}
+h1{font-size:30px;line-height:1.1;margin:0 0 6px;font-weight:700;letter-spacing:-.01em}
+h2{font-size:18px;margin:0 0 10px;font-weight:650}
+p{margin:0 0 10px;color:var(--dim)}
+a{color:var(--ink)}
+.wrap{max-width:820px;margin:0 auto;padding:16px}
+.bar{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(13,15,17,.92);backdrop-filter:blur(10px);z-index:5}
+.bar .t{font-weight:650;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:13px;padding:4px 10px;border-radius:99px;background:var(--panel2);color:var(--dim);white-space:nowrap}
+.pill i{width:8px;height:8px;border-radius:50%;background:var(--dim)}
+.pill.live i{background:var(--red);animation:pulse 1.6s infinite}.pill.live{color:var(--ink)}
+.pill.ok i{background:var(--ok)}.pill.warn i{background:var(--warn)}
+@keyframes pulse{50%{opacity:.35}}
+@media(prefers-reduced-motion:reduce){.pill.live i{animation:none}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;margin:0 0 14px}
+button,.btn{font:inherit;font-size:15px;color:var(--ink);background:var(--panel2);border:1px solid var(--line);border-radius:12px;min-height:44px;padding:8px 14px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #fff;outline-offset:2px}
+button.primary{background:var(--ink);color:#111;border-color:var(--ink);font-weight:650}
+button.danger{color:#ffb3ad;border-color:#5a2420}
+button.on{background:var(--red);border-color:var(--red);color:#fff}
+button:disabled{opacity:.4}
+input,select,textarea{font:inherit;font-size:16px;color:var(--ink);background:#0f1215;border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%}
+textarea{min-height:90px;font-family:ui-monospace,Menlo,monospace;font-size:13px}
+label{display:block;font-size:14px;color:var(--dim);margin:10px 0 4px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.row>*{flex:1 1 auto}
+.hint{font-size:13px;color:var(--dim)}
+.choice{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));margin-top:20px}
+.choice button{flex-direction:column;align-items:flex-start;text-align:left;padding:22px;min-height:170px;border-radius:18px;background:var(--panel)}
+.choice button b{font-size:21px}.choice button span{color:var(--dim);font-size:15px;font-weight:400}
+.choice svg{width:40px;height:40px;margin-bottom:6px}
+svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+/* video stage */
+.stage{position:relative;background:#000;aspect-ratio:16/10;max-height:72vh;width:100%;overflow:hidden;touch-action:none;border-bottom:1px solid var(--line)}
+.stage video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transform-origin:center}
+.stage.full{position:fixed;inset:0;max-height:none;aspect-ratio:auto;z-index:20;border:0}
+.stage .ov{position:absolute;left:10px;top:10px;display:flex;gap:6px;flex-wrap:wrap;pointer-events:none}
+.stage .msg{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px;gap:10px;color:var(--dim);background:radial-gradient(circle at 50% 40%,#1b2025,#06080a)}
+.stage .msg b{color:var(--ink);font-size:18px}
+.stage.alert{box-shadow:inset 0 0 0 4px var(--red)}
+.stage .exit{position:absolute;right:10px;top:10px;z-index:2}
+.flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .35s}
+.ctl{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;padding:12px 16px}
+.ctl button{flex-direction:column;gap:4px;font-size:12.5px;min-height:64px;padding:8px 4px;color:var(--dim)}
+.ctl button svg{color:var(--ink)}
+.ctl button.on svg,.ctl button.on{color:#fff}
+.slider{display:flex;align-items:center;gap:12px}
+input[type=range]{padding:0;border:0;background:none;accent-color:#fff;height:44px}
+.meter{height:8px;border-radius:8px;background:#0f1215;position:relative;overflow:hidden;margin-top:6px}
+.meter b{position:absolute;inset:0 auto 0 0;background:var(--dim);width:0;transition:width .3s}
+.meter i{position:absolute;top:0;bottom:0;width:2px;background:var(--red)}
+.events{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}
+.events button{padding:0;flex-direction:column;overflow:hidden;min-height:0;gap:0;font-size:12.5px;color:var(--dim)}
+.events img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block;background:#000}
+.events span{padding:6px}
+.codebox{display:grid;grid-template-columns:auto minmax(0,1fr);gap:16px;align-items:center}
+#qr{background:#fff;padding:10px;border-radius:10px;width:200px;height:200px}
+#qr img,#qr canvas{width:180px!important;height:180px!important}
+.kv{font-size:14px;color:var(--dim)}.kv b{display:block;font:600 22px/1.2 ui-monospace,Menlo,monospace;color:var(--ink);letter-spacing:.06em;margin-bottom:8px;overflow-wrap:anywhere}
+.camprev{position:relative;background:#000;border-radius:14px;overflow:hidden;aspect-ratio:4/3;margin-bottom:14px}
+.camprev video{width:100%;height:100%;object-fit:cover;display:block}
+.camprev .ov{position:absolute;left:10px;top:10px;display:flex;gap:6px;flex-wrap:wrap}
+#dim{position:fixed;inset:0;background:#000;z-index:50;color:#3a3f44;font-size:14px}
+#dim div{position:absolute;transition:all 2s}
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#fff;color:#111;padding:10px 16px;border-radius:12px;font-size:15px;z-index:60;max-width:90vw;box-shadow:0 8px 30px rgba(0,0,0,.5);opacity:0;transition:opacity .25s;pointer-events:none}
+#toast.show{opacity:1}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:40;display:flex;align-items:center;justify-content:center;padding:16px}
+.modal .card{width:min(640px,100%);max-height:92vh;overflow:auto;margin:0}
+.modal img,.modal video{width:100%;border-radius:10px;background:#000;display:block;margin-bottom:12px}
+.saved{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.saved span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ol.tips{margin:0;padding-left:20px;color:var(--dim);font-size:15px}ol.tips li{margin-bottom:6px}
+@media(max-width:600px){h1{font-size:26px}.codebox{grid-template-columns:1fr;justify-items:center;text-align:center}.stage{aspect-ratio:4/3}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+ <symbol id="i-cam" viewBox="0 0 24 24"><path d="M3 8a2 2 0 0 1 2-2h2l2-2h6l2 2h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="12.5" r="3.5"/></symbol>
+ <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+ <symbol id="i-spk" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></symbol>
+ <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/></symbol>
+ <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
+ <symbol id="i-snap" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-8 8"/></symbol>
+ <symbol id="i-rec" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/></symbol>
+ <symbol id="i-flip" viewBox="0 0 24 24"><path d="M4 8h13l-3-3M20 16H7l3 3"/></symbol>
+ <symbol id="i-torch" viewBox="0 0 24 24"><path d="M7 3h10l-2 6v12H9V9z"/><path d="M12 13v3"/></symbol>
+ <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+ <symbol id="i-zin" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M10.5 7.5v6M7.5 10.5h6"/></symbol>
+ <symbol id="i-zout" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M7.5 10.5h6"/></symbol>
+ <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+ <symbol id="i-motion" viewBox="0 0 24 24"><path d="M3 12h3l3-7 4 14 3-7h5"/></symbol>
+ <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+ <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+</svg>
+
+<!-- HOME -->
+<section id="home" hidden>
+ <div class="wrap" style="padding-top:28px">
+  <h1>HomeCam</h1>
+  <p>Turn a spare iPhone into a live camera you can watch, hear and talk through from anywhere.</p>
+  <div class="choice">
+   <button id="goCam"><svg class="i"><use href="#i-cam"/></svg><b>This phone is the camera</b><span>Use on the old phone. It streams video and sound and watches for motion.</span></button>
+   <button id="goView"><svg class="i"><use href="#i-eye"/></svg><b>Watch a camera</b><span>Use on your everyday phone. Pair once with the camera's QR code or link.</span></button>
+  </div>
+  <div class="row" style="margin-top:18px"><button id="homeSettings" style="flex:0 0 auto"><svg class="i"><use href="#i-gear"/></svg>Connection settings</button></div>
+  <p class="hint" style="margin-top:14px">Video and sound go directly between your two phones, encrypted. Nothing is recorded or stored on any server.</p>
+ </div>
+</section>
+
+<!-- CAMERA -->
+<section id="cam" hidden>
+ <div class="bar"><button class="back" aria-label="Back" style="padding:8px"><svg class="i"><use href="#i-back"/></svg></button><span class="t" id="camTitle">Camera</span><span class="pill" id="camPill"><i></i><span>Offline</span></span></div>
+ <div class="wrap">
+  <div id="camSetup" class="card">
+   <h2>Set up this camera</h2>
+   <label for="camName">Camera name</label>
+   <input id="camName" placeholder="Living room" maxlength="40">
+   <div class="row" style="margin-top:14px"><button class="primary" id="camStart"><svg class="i"><use href="#i-cam"/></svg>Start camera</button></div>
+   <p class="hint" style="margin-top:12px">Safari will ask to use the camera and microphone. Tap Allow.</p>
+  </div>
+  <div id="camRun" hidden>
+   <div class="camprev"><video id="camVideo" playsinline muted autoplay></video><div class="ov"><span class="pill" id="camViewers"><i></i><span>No viewers</span></span><span class="pill" id="camTalk" hidden><i></i><span>Viewer is talking</span></span></div></div>
+   <p id="camStatus" class="hint"></p>
+   <div class="card">
+    <h2>Pair your phone</h2>
+    <div class="codebox"><div id="qr"></div>
+     <div><div class="kv">Camera code<b id="camCode"></b>PIN<b id="camPin"></b></div>
+      <p class="hint">Scan the QR code with your other iPhone's Camera app, or send it the link.</p>
+      <div class="row"><button id="camShare">Send link</button><button id="camCopy">Copy link</button></div>
+     </div></div>
+   </div>
+   <div class="card">
+    <h2>Motion detection</h2>
+    <div class="row"><button id="camMotion">Motion detection: on</button></div>
+    <label for="camSens">Sensitivity</label>
+    <div class="slider"><span class="hint">Low</span><input type="range" id="camSens" min="1" max="10" step="1"><span class="hint">High</span></div>
+    <div class="meter" aria-hidden="true"><b id="mBar"></b><i id="mThr"></i></div>
+    <p class="hint" id="camLastMotion" style="margin-top:8px">No motion yet.</p>
+   </div>
+   <div class="card">
+    <div class="row"><button id="camFlip"><svg class="i"><use href="#i-flip"/></svg>Switch camera</button><button id="camDim">Dim screen</button></div>
+    <div class="row" style="margin-top:10px"><button id="camSettings"><svg class="i"><use href="#i-gear"/></svg>Settings</button><button class="danger" id="camStop">Stop camera</button></div>
+   </div>
+   <div class="card">
+    <h2>Keep this phone running</h2>
+    <ol class="tips">
+     <li>Keep it plugged in.</li>
+     <li>Settings › Display &amp; Brightness › Auto-Lock › <b>Never</b>.</li>
+     <li>Leave Safari open on this page. If you switch apps or the screen locks, the camera stops until you come back.</li>
+     <li>Optional: Settings › Accessibility › Guided Access, then triple-click the Home button here to lock the phone to this page.</li>
+    </ol>
+   </div>
+  </div>
+ </div>
+ <audio id="talkAudio" playsinline autoplay></audio>
+</section>
+
+<!-- VIEWER -->
+<section id="view" hidden>
+ <div class="bar"><button class="back" aria-label="Back" style="padding:8px"><svg class="i"><use href="#i-back"/></svg></button><span class="t" id="vTitle">Camera</span><span class="pill" id="vPill"><i></i><span>Offline</span></span></div>
+ <div id="vPair" class="wrap" hidden>
+  <div class="card">
+   <h2>Pair a camera</h2>
+   <p>Easiest: scan the QR code on the camera phone with your Camera app. Or paste the link, or type the code and PIN.</p>
+   <label for="pLink">Pairing link</label><input id="pLink" placeholder="https://…#v=…" autocomplete="off">
+   <div class="row" style="margin-top:6px"><div><label for="pCode">Camera code</label><input id="pCode" autocomplete="off" autocapitalize="none"></div><div><label for="pPin">PIN</label><input id="pPin" inputmode="numeric" autocomplete="off"></div></div>
+   <div class="row" style="margin-top:14px"><button class="primary" id="pGo">Connect</button></div>
+  </div>
+  <div class="card" id="pSavedCard" hidden><h2>Saved cameras</h2><div id="pSaved"></div></div>
+ </div>
+ <div id="vLive" hidden>
+  <div class="stage" id="stage">
+   <video id="remote" playsinline autoplay muted></video>
+   <div class="flash" id="flash"></div>
+   <div class="ov"><span class="pill" id="vRec" hidden><i></i><span>REC 0:00</span></span><span class="pill" id="vZoomPill" hidden><span>1×</span></span></div>
+   <button class="exit" id="vExitFull" hidden>Done</button>
+   <div class="msg" id="vMsg"><b id="vMsgT">Connecting…</b><span id="vMsgS"></span><button id="vRetry" hidden>Retry now</button></div>
+  </div>
+  <div class="ctl">
+   <button id="cSound"><svg class="i"><use href="#i-mute"/></svg><span>Sound off</span></button>
+   <button id="cTalk"><svg class="i"><use href="#i-mic"/></svg><span>Talk</span></button>
+   <button id="cSnap"><svg class="i"><use href="#i-snap"/></svg><span>Snapshot</span></button>
+   <button id="cRec"><svg class="i"><use href="#i-rec"/></svg><span>Record</span></button>
+   <button id="cFlip"><svg class="i"><use href="#i-flip"/></svg><span>Switch camera</span></button>
+   <button id="cTorch"><svg class="i"><use href="#i-torch"/></svg><span>Flashlight</span></button>
+   <button id="cZin"><svg class="i"><use href="#i-zin"/></svg><span>Zoom in</span></button>
+   <button id="cZout"><svg class="i"><use href="#i-zout"/></svg><span>Zoom out</span></button>
+   <button id="cFull"><svg class="i"><use href="#i-full"/></svg><span>Full screen</span></button>
+  </div>
+  <div class="wrap" style="padding-top:0">
+   <div class="card">
+    <h2><svg class="i" style="vertical-align:-5px"><use href="#i-sun"/></svg> Night boost</h2>
+    <div class="slider"><span class="hint">Off</span><input type="range" id="cBoost" min="1" max="3" step="0.1" value="1" aria-label="Night boost"><span class="hint">Max</span></div>
+    <p class="hint">Brightens a dark picture on this phone. It also applies to snapshots.</p>
+   </div>
+   <div class="card">
+    <h2><svg class="i" style="vertical-align:-5px"><use href="#i-motion"/></svg> Motion alerts</h2>
+    <div class="row"><button id="cMotion">Motion detection: on</button><select id="cQuality" aria-label="Video quality" style="flex:0 1 180px"><option value="480">Quality: low (480p)</option><option value="720">Quality: HD (720p)</option><option value="1080">Quality: full HD (1080p)</option></select></div>
+    <label for="cSens">Sensitivity</label>
+    <div class="slider"><span class="hint">Low</span><input type="range" id="cSens" min="1" max="10" step="1"><span class="hint">High</span></div>
+    <p class="hint">While this page is open you get an alert and a chime. To get notifications when it's closed, set up phone alerts under Settings on the camera phone.</p>
+    <h2 style="margin-top:16px">Recent motion</h2>
+    <div class="events" id="vEvents"></div><p class="hint" id="vNoEvents">No motion yet.</p>
+   </div>
+  </div>
+ </div>
+</section>
+
+<!-- SETTINGS -->
+<div class="modal" id="settings" hidden>
+ <div class="card">
+  <h2>Settings</h2>
+  <label for="sNtfy">Phone alerts (ntfy topic). Camera phone only.</label>
+  <input id="sNtfy" placeholder="e.g. homecam-7fk2q9xw" autocomplete="off" autocapitalize="none">
+  <p class="hint">Install the free <b>ntfy</b> app on your everyday iPhone and subscribe to this topic name. The camera then sends a notification there on motion, even when HomeCam is closed. Choose a long name only you know; anyone with it can read the alerts. Only the time is sent, never images.</p>
+  <div class="row"><button id="sNtfyGen" style="flex:0 0 auto">Make a random topic</button><button id="sNtfyTest" style="flex:0 0 auto">Send a test alert</button></div>
+  <label for="sIce">Relay server (TURN) for cellular. Optional.</label>
+  <textarea id="sIce" placeholder='[{"urls":"turn:example.com:3478","username":"…","credential":"…"}]'></textarea>
+  <p class="hint">Most connections work without this. If the viewer says the video can't get through on cellular, make a free account at metered.ca, copy its ICE servers array here on the camera phone, and pair again. The relay details travel inside the pairing link.</p>
+  <div class="row" style="margin-top:14px"><button class="primary" id="sSave">Save</button><button id="sClose">Cancel</button></div>
+  <p class="hint" id="sErr" style="color:#ffb3ad"></p>
+ </div>
+</div>
+
+<!-- MEDIA / CONFIRM -->
+<div class="modal" id="media" hidden><div class="card"><div id="mBody"></div><div class="row"><button class="primary" id="mShare">Save or share</button><a class="btn" id="mDl" download>Download</a><button id="mClose">Close</button></div><p class="hint" id="mHint"></p></div></div>
+<div class="modal" id="confirm" hidden><div class="card"><p id="cfText" style="color:var(--ink)"></p><div class="row"><button class="danger" id="cfYes">Yes</button><button id="cfNo">Cancel</button></div></div></div>
+<div id="dim" hidden><div id="dimTxt">Camera running · tap to wake</div></div>
+<div id="toast" role="status"></div>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+{
+const $ = s => document.querySelector(s);
+const LS = {get(k,d){try{const v=localStorage.getItem('hc.'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('hc.'+k,JSON.stringify(v))}catch(e){}}};
+const TEST = new URLSearchParams(location.search).has('test');
+const PREFIX = 'hcam-v1-';
+const ALPH = 'abcdefghjkmnpqrstuvwxyz23456789';
+const rnd = (n,a=ALPH) => [...crypto.getRandomValues(new Uint8Array(n))].map(x=>a[x%a.length]).join('');
+const DEFAULT_ICE = [{urls:['stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302','stun:stun.cloudflare.com:3478']}];
+const b64e = s => btoa(unescape(encodeURIComponent(s))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const b64d = s => decodeURIComponent(escape(atob(s.replace(/-/g,'+').replace(/_/g,'/'))));
+const esc = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtTime = t => new Date(t).toLocaleTimeString([], {hour:'numeric',minute:'2-digit',second:'2-digit'});
+const fmtDay = t => { const d=new Date(t), n=new Date(); return d.toDateString()===n.toDateString() ? fmtTime(t) : d.toLocaleDateString([], {month:'short',day:'numeric'})+' '+fmtTime(t); };
+const baseUrl = () => location.origin + location.pathname + (TEST ? '?test' : '');
+function extraIce(){ return LS.get('ice', []); }
+function toast(m,ms=2600){ const t=$('#toast'); t.textContent=m; t.classList.add('show'); clearTimeout(toast.h); toast.h=setTimeout(()=>t.classList.remove('show'),ms); }
+function pill(el, cls, text){ el.className='pill'+(cls?' '+cls:''); el.querySelector('span').textContent=text; }
+function ask(text){ return new Promise(res=>{ $('#cfText').textContent=text; $('#confirm').hidden=false; $('#cfYes').onclick=()=>{$('#confirm').hidden=true;res(true)}; $('#cfNo').onclick=()=>{$('#confirm').hidden=true;res(false)}; }); }
+function show(id){ for(const s of ['home','cam','view']) $('#'+s).hidden = s!==id; window.scrollTo(0,0); }
+// watch a PeerJS media call's RTCPeerConnection; call onDead once if it fails
+function watchPc(call, onDead){
+  let bad=0, done=false;
+  const h=setInterval(()=>{
+    if(done) return clearInterval(h);
+    const pc=call.peerConnection; if(!pc) return;
+    const st=pc.connectionState||pc.iceConnectionState;
+    if(st==='failed'||st==='closed'){ done=true; clearInterval(h); onDead(st); return; }
+    if(st==='disconnected'){ if(++bad>=5){ done=true; clearInterval(h); onDead(st); } } else bad=0;
+  }, 2000);
+  return ()=>{ done=true; clearInterval(h); };
+}
+let audioCtx=null;
+function unlockAudio(){ try{ audioCtx = audioCtx || new (window.AudioContext||window.webkitAudioContext)(); if(audioCtx.state==='suspended') audioCtx.resume(); }catch(e){} }
+function chime(){ if(!audioCtx) return; try{ const t=audioCtx.currentTime; [880,660].forEach((f,i)=>{ const o=audioCtx.createOscillator(), g=audioCtx.createGain(); o.frequency.value=f; g.gain.setValueAtTime(0.0001,t+i*0.18); g.gain.exponentialRampToValueAtTime(0.25,t+i*0.18+0.02); g.gain.exponentialRampToValueAtTime(0.0001,t+i*0.18+0.25); o.connect(g).connect(audioCtx.destination); o.start(t+i*0.18); o.stop(t+i*0.18+0.3); }); }catch(e){} }
+document.addEventListener('pointerdown', unlockAudio, {passive:true});
+
+/* ---------------- settings ---------------- */
+function openSettings(){ $('#sNtfy').value=LS.get('ntfy',''); const ice=extraIce(); $('#sIce').value=ice.length?JSON.stringify(ice,null,1):''; $('#sErr').textContent=''; $('#settings').hidden=false; }
+$('#homeSettings').onclick=openSettings; $('#camSettings').onclick=openSettings;
+$('#sClose').onclick=()=>$('#settings').hidden=true;
+$('#sNtfyGen').onclick=()=>{ $('#sNtfy').value='homecam-'+rnd(12); };
+$('#sNtfyTest').onclick=()=>{ const t=$('#sNtfy').value.trim(); if(!t) return toast('Enter a topic first'); sendNtfy(t,'Test alert from HomeCam. Alerts are working.'); toast('Test sent'); };
+$('#sSave').onclick=()=>{
+  const raw=$('#sIce').value.trim(); let ice=[];
+  if(raw){ try{ let j=JSON.parse(raw); if(j&&j.iceServers) j=j.iceServers; if(!Array.isArray(j)) j=[j]; if(!j.every(x=>x&&x.urls)) throw 0; ice=j; }catch(e){ $('#sErr').textContent='That relay text is not valid. Paste the ICE servers array exactly as given.'; return; } }
+  const topic=$('#sNtfy').value.trim().replace(/[^A-Za-z0-9_-]/g,'');
+  const iceChanged = JSON.stringify(ice)!==JSON.stringify(extraIce());
+  LS.set('ice',ice); LS.set('ntfy',topic); $('#settings').hidden=true; toast('Saved');
+  if(cam.stream){ renderPairing(); if(iceChanged){ startPeer(); toast('Saved. Pair your phone again to pick up the relay.',4000); } }
+};
+function sendNtfy(topic, msg){
+  const q='?title='+encodeURIComponent('HomeCam: '+LS.get('camName','Camera'))+'&tags=rotating_light&priority=high&click='+encodeURIComponent(baseUrl()+'#watch');
+  fetch('https://ntfy.sh/'+encodeURIComponent(topic)+q,{method:'POST',body:msg}).catch(()=>{});
+}
+
+/* ---------------- CAMERA ---------------- */
+const cam = {stream:null, peer:null, facing:LS.get('facing','environment'), quality:LS.get('quality','720'), viewers:new Map(), motion:{enabled:LS.get('motionOn',true), sens:LS.get('sens',5)}, events:[], torchOn:false, wake:null, fails:[], level:0};
+let camId = LS.get('camId', null);
+if(!camId){ camId={code:rnd(10), pin:rnd(6,'0123456789')}; LS.set('camId',camId); }
+function pairLink(){ const ice=extraIce(); return baseUrl()+'#v='+camId.code+'.'+camId.pin+(ice.length?'.'+b64e(JSON.stringify(ice)):''); }
+function vConstraints(){ const q={'480':[640,480],'720':[1280,720],'1080':[1920,1080]}[cam.quality]||[1280,720]; return {facingMode:{ideal:cam.facing}, width:{ideal:q[0]}, height:{ideal:q[1]}, frameRate:{ideal:24,max:30}}; }
+function fakeStream(){
+  const c=document.createElement('canvas'); c.width=640; c.height=360; const x=c.getContext('2d'); let t=0;
+  setInterval(()=>{ t++; x.fillStyle=cam.facing==='user'?'#3a2a40':'#203040'; x.fillRect(0,0,640,360); x.fillStyle='#e8251a'; const m=Math.floor(t/40)%3===0; x.fillRect(m?(t*8)%600:300,150,50,50); x.fillStyle='#fff'; x.font='26px sans-serif'; x.fillText('TEST '+cam.facing+' '+new Date().toLocaleTimeString(),20,40); },66);
+  const s=c.captureStream(15);
+  try{ const ac=new AudioContext(), o=ac.createOscillator(), g=ac.createGain(), d=ac.createMediaStreamDestination(); o.frequency.value=220; g.gain.value=0.02; o.connect(g).connect(d); o.start(); s.addTrack(d.stream.getAudioTracks()[0]); }catch(e){}
+  return s;
+}
+async function getMedia(){
+  if(TEST) return fakeStream();
+  return navigator.mediaDevices.getUserMedia({video:vConstraints(), audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+}
+function setCamStatus(t, cls){ $('#camStatus').textContent=t; pill($('#camPill'), cls||'', cls==='ok'?'Online':cls==='warn'?'Reconnecting':'Offline'); }
+function camState(){ return {facing:cam.facing, quality:cam.quality, motion:cam.motion, torch:cam.torchOn, torchAvail:torchAvail(), name:LS.get('camName','Camera')}; }
+function broadcast(m){ for(const v of cam.viewers.values()) if(v.conn.open) try{ v.conn.send(m); }catch(e){} }
+const broadcastState = () => broadcast({type:'state', state:camState()});
+
+$('#camName').value = LS.get('camName','');
+$('#camStart').onclick = async () => {
+  LS.set('camName', $('#camName').value.trim() || 'Camera'); unlockAudio();
+  $('#camStart').disabled=true;
+  try{ cam.stream = await getMedia(); }
+  catch(e){ $('#camStart').disabled=false; toast('Camera blocked. In Settings › Safari, allow Camera and Microphone, then reload.',6000); return; }
+  $('#camStart').disabled=false;
+  $('#camSetup').hidden=true; $('#camRun').hidden=false;
+  $('#camTitle').textContent=LS.get('camName','Camera');
+  const v=$('#camVideo'); v.srcObject=cam.stream; v.play().catch(()=>{});
+  renderPairing(); renderCamMotion(); startPeer(); startMotion(); keepAwake();
+  cam.watchdog=setInterval(camWatchdog, 10000);
+};
+function renderPairing(){
+  $('#camCode').textContent=camId.code; $('#camPin').textContent=camId.pin;
+  const q=$('#qr'); q.innerHTML='';
+  if(window.QRCode){ try{ new QRCode(q,{text:pairLink(),width:180,height:180,correctLevel:QRCode.CorrectLevel.L}); }catch(e){ q.textContent='Link too long for a QR code. Use Send link.'; } }
+}
+$('#camCopy').onclick=()=>navigator.clipboard.writeText(pairLink()).then(()=>toast('Link copied'),()=>toast('Copy failed'));
+$('#camShare').onclick=()=>{ if(navigator.share) navigator.share({title:'HomeCam',url:pairLink()}).catch(()=>{}); else $('#camCopy').click(); };
+function startPeer(){
+  if(cam.peer) try{ cam.peer.destroy(); }catch(e){}
+  const p=new Peer(PREFIX+camId.code,{config:{iceServers:DEFAULT_ICE.concat(extraIce())},debug:1});
+  cam.peer=p;
+  setCamStatus('Connecting to the pairing service…','warn');
+  p.on('open',()=>{ if(p===cam.peer) setCamStatus('Online. Waiting for a viewer.','ok'); });
+  p.on('connection',onViewerConn);
+  p.on('call',onTalkCall);
+  p.on('disconnected',()=>{ if(p!==cam.peer) return; setCamStatus('Lost the pairing service. Reconnecting…','warn'); setTimeout(()=>{ try{ if(!p.destroyed&&p.disconnected) p.reconnect(); }catch(e){} },2000); });
+  p.on('error',e=>{
+    if(p!==cam.peer) return;
+    if(e.type==='unavailable-id'){ setCamStatus('This camera code is still held from a moment ago. Retrying…','warn'); p.destroy(); }
+    else if(e.type!=='peer-unavailable'){ setCamStatus('Network problem ('+e.type+'). Retrying…','warn'); }
+  });
+}
+function camWatchdog(){
+  if(!cam.stream) return;
+  const p=cam.peer;
+  if(!p||p.destroyed) startPeer();
+  else if(p.disconnected) try{ p.reconnect(); }catch(e){}
+  const vt=cam.stream.getVideoTracks()[0];
+  if(!vt||vt.readyState==='ended') replaceMedia();
+}
+function onViewerConn(conn){
+  let authed=false;
+  const now=Date.now(); cam.fails=cam.fails.filter(t=>now-t<300000);
+  const locked = cam.fails.length>=8;
+  const timer=setTimeout(()=>{ if(!authed) try{conn.close()}catch(e){} },15000);
+  conn.on('data',d=>{
+    if(!d||typeof d!=='object') return;
+    if(!authed){
+      if(!locked && d.type==='hello' && String(d.pin)===camId.pin){ authed=true; clearTimeout(timer); addViewer(conn); }
+      else { cam.fails.push(Date.now()); try{ conn.send({type:'denied', locked}); }catch(e){} setTimeout(()=>{try{conn.close()}catch(e){}},500); }
+      return;
+    }
+    handleCmd(d);
+  });
+  conn.on('close',()=>removeViewer(conn.peer));
+  conn.on('error',()=>removeViewer(conn.peer));
+}
+function addViewer(conn){
+  removeViewer(conn.peer);
+  const v={conn,call:null}; cam.viewers.set(conn.peer,v);
+  conn.send({type:'welcome', state:camState(), events:cam.events.slice(0,12)});
+  v.call=cam.peer.call(conn.peer,cam.stream);
+  v.stop=watchPc(v.call,()=>removeViewer(conn.peer));
+  updateViewers();
+}
+function removeViewer(id){
+  const v=cam.viewers.get(id); if(!v) return; cam.viewers.delete(id);
+  if(v.stop) v.stop(); try{ v.call&&v.call.close(); }catch(e){} try{ v.conn.close(); }catch(e){}
+  updateViewers();
+}
+function updateViewers(){ const n=cam.viewers.size; pill($('#camViewers'), n?'live':'', n? (n===1?'1 viewer watching':n+' viewers watching') : 'No viewers'); }
+async function handleCmd(d){
+  if(d.type==='switch'){ cam.facing = cam.facing==='user'?'environment':'user'; LS.set('facing',cam.facing); await replaceMedia(); }
+  else if(d.type==='quality' && ['480','720','1080'].includes(d.q)){ cam.quality=d.q; LS.set('quality',d.q); await replaceMedia(); }
+  else if(d.type==='torch') await setTorch(!!d.on);
+  else if(d.type==='motion'){ cam.motion={enabled:!!d.enabled, sens:Math.min(10,Math.max(1,+d.sens||5))}; LS.set('motionOn',cam.motion.enabled); LS.set('sens',cam.motion.sens); renderCamMotion(); broadcastState(); }
+}
+async function replaceMedia(){
+  if(cam.replacing) return; cam.replacing=true;
+  try{
+    const old=cam.stream; if(old) old.getTracks().forEach(t=>t.stop());
+    let ns;
+    try{ ns=await getMedia(); }catch(e){ toast('Could not restart the camera'); cam.replacing=false; return; }
+    cam.stream=ns; cam.torchOn=false;
+    const v=$('#camVideo'); v.srcObject=ns; v.play().catch(()=>{});
+    for(const vw of cam.viewers.values()){
+      const pc=vw.call&&vw.call.peerConnection; if(!pc) continue;
+      for(const tr of pc.getTransceivers()){ const k=tr.receiver.track&&tr.receiver.track.kind; const nt=ns.getTracks().find(t=>t.kind===k); if(nt) try{ await tr.sender.replaceTrack(nt); }catch(e){} }
+    }
+    broadcastState();
+  } finally { cam.replacing=false; }
+}
+function torchAvail(){ const t=cam.stream&&cam.stream.getVideoTracks()[0]; try{ return !!(t&&t.getCapabilities&&t.getCapabilities().torch); }catch(e){ return false; } }
+async function setTorch(on){ const t=cam.stream&&cam.stream.getVideoTracks()[0]; try{ await t.applyConstraints({advanced:[{torch:on}]}); cam.torchOn=on; }catch(e){ cam.torchOn=false; } broadcastState(); }
+function onTalkCall(call){
+  if(!cam.viewers.has(call.peer)){ try{call.close()}catch(e){} return; }
+  call.answer();
+  const a=$('#talkAudio');
+  const off=()=>{ $('#camTalk').hidden=true; };
+  call.on('stream',s=>{ a.srcObject=s; a.play().catch(()=>{}); $('#camTalk').hidden=false; pill($('#camTalk'),'live','Viewer is talking'); });
+  call.on('close',off);
+  watchPc(call,()=>{ off(); try{call.close()}catch(e){} });
+}
+/* motion */
+function renderCamMotion(){ $('#camMotion').textContent='Motion detection: '+(cam.motion.enabled?'on':'off'); $('#camMotion').classList.toggle('on',cam.motion.enabled); $('#camSens').value=cam.motion.sens; $('#mThr').style.left=Math.min(100,thr()*100*8)+'%'; }
+const thr = () => 0.08*Math.pow(0.6, cam.motion.sens-1);
+$('#camMotion').onclick=()=>handleCmd({type:'motion',enabled:!cam.motion.enabled,sens:cam.motion.sens});
+$('#camSens').oninput=e=>handleCmd({type:'motion',enabled:cam.motion.enabled,sens:+e.target.value});
+function startMotion(){
+  const c=document.createElement('canvas'); c.width=64; c.height=48; const x=c.getContext('2d',{willReadFrequently:true});
+  let prev=null, hits=0;
+  clearInterval(cam.motionTimer);
+  cam.motionTimer=setInterval(()=>{
+    const v=$('#camVideo');
+    if(!cam.motion.enabled||v.readyState<2||cam.replacing){ prev=null; hits=0; $('#mBar').style.width='0'; return; }
+    x.drawImage(v,0,0,64,48);
+    const d=x.getImageData(0,0,64,48).data, g=new Uint8Array(3072);
+    let sum=0; for(let i=0,j=0;i<d.length;i+=4,j++){ g[j]=(d[i]*77+d[i+1]*150+d[i+2]*29)>>8; sum+=g[j]; }
+    if(prev){
+      // ignore a whole-frame brightness shift (auto-exposure), count changed pixels
+      let ps=0; for(let j=0;j<3072;j++) ps+=prev[j]; const shift=(sum-ps)/3072;
+      let n=0; for(let j=0;j<3072;j++) if(Math.abs(g[j]-prev[j]-shift)>26) n++;
+      const r=n/3072; $('#mBar').style.width=Math.min(100,r*100*8)+'%';
+      if(r>thr()){ if(++hits>=2){ hits=0; motionHit(); } } else hits=0;
+    }
+    prev=g;
+  },400);
+}
+function motionHit(){
+  const now=Date.now(); if(now-(cam.lastEvent||0)<20000) return; cam.lastEvent=now;
+  const v=$('#camVideo'), w=320, h=Math.round(w*(v.videoHeight||240)/(v.videoWidth||320));
+  const c=document.createElement('canvas'); c.width=w; c.height=h; c.getContext('2d').drawImage(v,0,0,w,h);
+  const ev={t:now, img:c.toDataURL('image/jpeg',0.6)};
+  cam.events.unshift(ev); if(cam.events.length>20) cam.events.length=20;
+  broadcast({type:'motion', ev});
+  $('#camLastMotion').textContent='Last motion: '+fmtDay(now)+' ('+cam.events.length+' recent)';
+  const topic=LS.get('ntfy',''); if(topic) sendNtfy(topic,'Motion detected at '+fmtTime(now));
+}
+/* keep awake + dim */
+async function keepAwake(){ try{ if('wakeLock' in navigator && document.visibilityState==='visible') cam.wake=await navigator.wakeLock.request('screen'); }catch(e){} }
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'&&cam.stream){ keepAwake(); camWatchdog(); } });
+$('#camDim').onclick=()=>{ $('#dim').hidden=false; moveDim(); cam.dimTimer=setInterval(moveDim,30000); };
+$('#dim').onclick=()=>{ $('#dim').hidden=true; clearInterval(cam.dimTimer); };
+function moveDim(){ const d=$('#dimTxt'); d.style.left=(5+Math.random()*50)+'%'; d.style.top=(10+Math.random()*75)+'%'; }
+$('#camFlip').onclick=()=>handleCmd({type:'switch'});
+$('#camStop').onclick=async()=>{ if(!await ask('Stop the camera? Viewers will be disconnected.')) return; stopCamera(); show('home'); location.hash=''; };
+function stopCamera(){
+  clearInterval(cam.motionTimer); clearInterval(cam.watchdog);
+  for(const id of [...cam.viewers.keys()]) removeViewer(id);
+  try{ cam.peer&&cam.peer.destroy(); }catch(e){} cam.peer=null;
+  if(cam.stream) cam.stream.getTracks().forEach(t=>t.stop()); cam.stream=null;
+  try{ cam.wake&&cam.wake.release(); }catch(e){}
+  $('#camRun').hidden=true; $('#camSetup').hidden=false; setCamStatus('');
+}
+
+/* ---------------- VIEWER ---------------- */
+const vw = {peer:null, conn:null, call:null, talk:null, mic:null, cam:null, retry:0, state:null, events:[], muted:true, zoom:1, px:0, py:0, live:false, active:false};
+function savedCams(){ return LS.get('cams',{}); }
+function saveCam(c){ const all=savedCams(); all[c.code]=Object.assign(all[c.code]||{},c); LS.set('cams',all); LS.set('lastCam',c.code); }
+function parsePair(s){
+  const m=String(s).match(/#v=([a-z0-9]+)\.(\d+)(?:\.([A-Za-z0-9_-]+))?/); if(!m) return null;
+  let ice=[]; if(m[3]) try{ ice=JSON.parse(b64d(m[3])); }catch(e){}
+  return {code:m[1], pin:m[2], ice:Array.isArray(ice)?ice:[]};
+}
+function openViewer(){
+  show('view');
+  const last=savedCams()[LS.get('lastCam','')];
+  if(last){ vw.cam=last; startViewer(); } else showPair();
+}
+function showPair(){
+  stopViewer(); $('#vPair').hidden=false; $('#vLive').hidden=true; $('#vTitle').textContent='Pair a camera'; pill($('#vPill'),'','Offline');
+  const all=Object.values(savedCams());
+  $('#pSavedCard').hidden=!all.length;
+  $('#pSaved').innerHTML=all.map(c=>'<div class="saved"><span>'+esc(c.name||'Camera')+' · '+esc(c.code)+'</span><button data-open="'+esc(c.code)+'">Watch</button><button class="danger" data-del="'+esc(c.code)+'">Remove</button></div>').join('');
+}
+$('#pSaved').onclick=async e=>{
+  const o=e.target.closest('[data-open]'), d=e.target.closest('[data-del]');
+  if(o){ const c=savedCams()[o.dataset.open]; if(c){ LS.set('lastCam',c.code); vw.cam=c; startViewer(); } }
+  if(d && await ask('Remove this camera from this phone?')){ const all=savedCams(); delete all[d.dataset.del]; LS.set('cams',all); showPair(); }
+};
+$('#pGo').onclick=()=>{
+  let c=parsePair($('#pLink').value.trim());
+  if(!c){ const code=$('#pCode').value.trim().toLowerCase(), pin=$('#pPin').value.trim(); if(!/^[a-z0-9]{6,}$/.test(code)||!/^\d{4,}$/.test(pin)) return toast('Enter the pairing link, or the code and PIN'); c={code,pin,ice:[]}; }
+  saveCam(c); vw.cam=savedCams()[c.code]; startViewer();
+};
+function setV(title, sub, cls, retry){
+  $('#vMsg').hidden = cls==='live';
+  $('#vMsgT').textContent=title; $('#vMsgS').textContent=sub||''; $('#vRetry').hidden=!retry;
+  pill($('#vPill'), cls==='live'?'live':cls==='warn'?'warn':'', cls==='live'?'Live':cls==='warn'?'Connecting':'Offline');
+}
+function startViewer(){
+  $('#vPair').hidden=true; $('#vLive').hidden=false; $('#vTitle').textContent=vw.cam.name||'Camera';
+  vw.active=true; vw.retry=0; vw.events=[]; renderEvents(); connectViewer();
+}
+function teardownLinks(){
+  clearTimeout(vw.connTimer); clearTimeout(vw.retryTimer); if(vw.stopWatch) vw.stopWatch();
+  stopTalk(); if(vw.rec) try{ vw.rec.stop(); }catch(e){}
+  try{ vw.call&&vw.call.close(); }catch(e){} try{ vw.conn&&vw.conn.close(); }catch(e){} try{ vw.peer&&vw.peer.destroy(); }catch(e){}
+  vw.peer=vw.conn=vw.call=null; vw.live=false;
+}
+function stopViewer(){ vw.active=false; teardownLinks(); const r=$('#remote'); r.srcObject=null; }
+function connectViewer(){
+  teardownLinks(); if(!vw.active) return;
+  const ci=vw.cam; vw.gotWelcome=false;
+  setV('Connecting…','Reaching '+(ci.name||'the camera'),'warn');
+  const p=new Peer({config:{iceServers:DEFAULT_ICE.concat(ci.ice&&ci.ice.length?ci.ice:extraIce())},debug:1}); vw.peer=p;
+  let unavailable=false;
+  p.on('open',()=>{
+    const c=p.connect(PREFIX+ci.code,{reliable:true}); vw.conn=c;
+    c.on('open',()=>c.send({type:'hello',pin:ci.pin}));
+    c.on('data',onCamData);
+    c.on('close',()=>{ if(vw.conn===c) retryLater('Connection to the camera closed.'); });
+  });
+  p.on('call',call=>{
+    vw.call=call; call.answer();
+    call.on('stream',s=>{ const r=$('#remote'); r.srcObject=s; r.muted=vw.muted; r.play().catch(()=>{}); vw.live=true; vw.retry=0; clearTimeout(vw.connTimer); setV('','', 'live'); });
+    vw.stopWatch=watchPc(call,()=>retryLater('The video connection dropped.'));
+  });
+  p.on('error',e=>{
+    if(p!==vw.peer) return;
+    if(e.type==='peer-unavailable'){ unavailable=true; retryLater('The camera is offline.','Check that the old iPhone has HomeCam open and its screen on.'); }
+    else retryLater('Network problem ('+e.type+').');
+  });
+  vw.connTimer=setTimeout(()=>{
+    if(vw.live||unavailable||p!==vw.peer) return;
+    retryLater("Can't get the video through this network.", vw.gotWelcome||!(vw.conn&&vw.conn.open) ? 'The camera is online, but the networks on each end are blocking a direct link. Add a free TURN relay on the camera phone (Settings), then pair again.' : '');
+  },25000);
+}
+function retryLater(title, sub){
+  if(!vw.active) return;
+  teardownLinks();
+  const wait=Math.min(30, 3*Math.pow(2,vw.retry++));
+  setV(title, (sub?sub+' ':'')+'Retrying in '+wait+' s.', '', true);
+  vw.retryTimer=setTimeout(connectViewer, wait*1000);
+}
+$('#vRetry').onclick=()=>{ vw.retry=0; connectViewer(); };
+function onCamData(d){
+  if(!d||typeof d!=='object') return;
+  if(d.type==='denied'){ vw.active=false; teardownLinks(); setV(d.locked?'The camera is temporarily locked.':'Wrong PIN.', d.locked?'Too many wrong PINs. Wait 5 minutes.':'Pair this camera again with its current code and PIN.', ''); setTimeout(showPair, 2500); return; }
+  if(d.type==='welcome'){ vw.gotWelcome=true; vw.events=Array.isArray(d.events)?d.events:[]; renderEvents(); }
+  if(d.state){ vw.state=d.state; if(d.state.name){ vw.cam.name=d.state.name; saveCam({code:vw.cam.code,name:d.state.name}); $('#vTitle').textContent=d.state.name; } renderVState(); }
+  if(d.type==='motion'&&d.ev){ vw.events.unshift(d.ev); if(vw.events.length>20) vw.events.length=20; renderEvents(); alertMotion(d.ev); }
+}
+function renderVState(){
+  const s=vw.state; if(!s) return;
+  $('#cMotion').textContent='Motion detection: '+(s.motion.enabled?'on':'off'); $('#cMotion').classList.toggle('on',s.motion.enabled);
+  $('#cSens').value=s.motion.sens; $('#cQuality').value=s.quality;
+  $('#cTorch').disabled=!s.torchAvail; $('#cTorch').classList.toggle('on',!!s.torch);
+}
+const send = m => { if(vw.conn&&vw.conn.open) vw.conn.send(m); else toast('Not connected'); };
+$('#cMotion').onclick=()=>vw.state&&send({type:'motion',enabled:!vw.state.motion.enabled,sens:vw.state.motion.sens});
+$('#cSens').onchange=e=>vw.state&&send({type:'motion',enabled:vw.state.motion.enabled,sens:+e.target.value});
+$('#cQuality').onchange=e=>send({type:'quality',q:e.target.value});
+$('#cFlip').onclick=()=>{ send({type:'switch'}); toast('Switching camera…'); };
+$('#cTorch').onclick=()=>vw.state&&send({type:'torch',on:!vw.state.torch});
+function renderEvents(){
+  $('#vNoEvents').hidden=!!vw.events.length;
+  $('#vEvents').innerHTML=vw.events.map((e,i)=>'<button data-ev="'+i+'"><img alt="Motion at '+esc(fmtDay(e.t))+'" src="'+esc(String(e.img).startsWith('data:image/')?e.img:'')+'"><span>'+esc(fmtDay(e.t))+'</span></button>').join('');
+}
+$('#vEvents').onclick=e=>{ const b=e.target.closest('[data-ev]'); if(!b) return; const ev=vw.events[+b.dataset.ev]; fetch(ev.img).then(r=>r.blob()).then(bl=>openMedia(bl,'motion','jpg')); };
+function alertMotion(ev){
+  toast('Motion detected at '+fmtTime(ev.t),4000); chime();
+  const st=$('#stage'); st.classList.add('alert'); clearTimeout(alertMotion.h); alertMotion.h=setTimeout(()=>st.classList.remove('alert'),4000);
+}
+/* sound + talk */
+$('#cSound').onclick=()=>{ unlockAudio(); vw.muted=!vw.muted; const r=$('#remote'); r.muted=vw.muted; r.play().catch(()=>{}); const b=$('#cSound'); b.classList.toggle('on',!vw.muted); b.querySelector('use').setAttribute('href',vw.muted?'#i-mute':'#i-spk'); b.querySelector('span').textContent=vw.muted?'Sound off':'Sound on'; };
+$('#cTalk').onclick=()=>vw.talk?stopTalk():startTalk();
+async function startTalk(){
+  if(!vw.peer||!vw.live) return toast('Not connected');
+  try{ vw.mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}}); }catch(e){ return toast('Microphone blocked. Allow it in Settings › Safari.'); }
+  vw.talk=vw.peer.call(PREFIX+vw.cam.code,vw.mic,{metadata:{talk:1}});
+  $('#cTalk').classList.add('on'); $('#cTalk').querySelector('span').textContent='Talking… tap to stop';
+  $('#remote').play().catch(()=>{});
+}
+function stopTalk(){ try{ vw.talk&&vw.talk.close(); }catch(e){} vw.talk=null; if(vw.mic) vw.mic.getTracks().forEach(t=>t.stop()); vw.mic=null; $('#cTalk').classList.remove('on'); $('#cTalk').querySelector('span').textContent='Talk'; }
+/* night boost + zoom */
+const boostFilter = () => { const b=+$('#cBoost').value; return b<=1?'none':'brightness('+b+') contrast('+(1+(b-1)*0.3).toFixed(2)+') saturate('+(1-(b-1)*0.25).toFixed(2)+')'; };
+$('#cBoost').oninput=()=>{ $('#remote').style.filter=boostFilter(); LS.set('boost',+$('#cBoost').value); };
+$('#cBoost').value=LS.get('boost',1); $('#remote').style.filter=boostFilter();
+function applyZoom(){
+  const m=(vw.zoom-1)/(2*vw.zoom)*100; vw.px=Math.max(-m,Math.min(m,vw.px)); vw.py=Math.max(-m,Math.min(m,vw.py));
+  $('#remote').style.transform='scale('+vw.zoom+') translate('+vw.px+'%,'+vw.py+'%)';
+  $('#vZoomPill').hidden=vw.zoom===1; $('#vZoomPill').querySelector('span').textContent=vw.zoom+'×';
+}
+$('#cZin').onclick=()=>{ vw.zoom=Math.min(4,vw.zoom+0.5); applyZoom(); };
+$('#cZout').onclick=()=>{ vw.zoom=Math.max(1,vw.zoom-0.5); if(vw.zoom===1){vw.px=vw.py=0;} applyZoom(); };
+{ let drag=null; const st=$('#stage');
+  st.addEventListener('pointerdown',e=>{ if(vw.zoom>1) drag={x:e.clientX,y:e.clientY,px:vw.px,py:vw.py}; });
+  st.addEventListener('pointermove',e=>{ if(!drag) return; vw.px=drag.px+(e.clientX-drag.x)/st.clientWidth*100/vw.zoom; vw.py=drag.py+(e.clientY-drag.y)/st.clientHeight*100/vw.zoom; applyZoom(); });
+  addEventListener('pointerup',()=>drag=null); addEventListener('pointercancel',()=>drag=null);
+  st.addEventListener('dblclick',()=>{ vw.zoom=vw.zoom>1?1:2; vw.px=vw.py=0; applyZoom(); });
+}
+$('#cFull').onclick=()=>{ $('#stage').classList.add('full'); $('#vExitFull').hidden=false; };
+$('#vExitFull').onclick=e=>{ e.stopPropagation(); $('#stage').classList.remove('full'); $('#vExitFull').hidden=true; };
+/* snapshot + record */
+$('#cSnap').onclick=()=>{
+  const v=$('#remote'); if(!v.videoWidth) return toast('No video yet');
+  const c=document.createElement('canvas'); c.width=v.videoWidth; c.height=v.videoHeight; const x=c.getContext('2d');
+  if('filter' in x) x.filter=boostFilter(); x.drawImage(v,0,0);
+  const f=$('#flash'); f.style.transition='none'; f.style.opacity=.8; requestAnimationFrame(()=>{ f.style.transition=''; f.style.opacity=0; });
+  c.toBlob(b=>b&&openMedia(b,'snapshot','jpg'),'image/jpeg',0.92);
+};
+$('#cRec').onclick=()=>{
+  if(vw.rec){ vw.rec.stop(); return; }
+  const s=$('#remote').srcObject; if(!s||!vw.live) return toast('No video yet');
+  const type=['video/mp4;codecs=avc1,mp4a.40.2','video/mp4','video/webm;codecs=vp8,opus','video/webm'].find(t=>window.MediaRecorder&&MediaRecorder.isTypeSupported(t));
+  if(!type) return toast('Recording is not supported in this browser');
+  const chunks=[], r=new MediaRecorder(s,{mimeType:type}); vw.rec=r; const t0=Date.now();
+  r.ondataavailable=e=>{ if(e.data&&e.data.size) chunks.push(e.data); };
+  r.onstop=()=>{ clearInterval(vw.recTick); vw.rec=null; $('#vRec').hidden=true; $('#cRec').classList.remove('on'); $('#cRec').querySelector('span').textContent='Record'; if(chunks.length) openMedia(new Blob(chunks,{type:type.split(';')[0]}),'clip',type.includes('mp4')?'mp4':'webm'); };
+  r.start(1000); $('#cRec').classList.add('on'); $('#cRec').querySelector('span').textContent='Stop';
+  $('#vRec').hidden=false; pill($('#vRec'),'live','REC 0:00');
+  vw.recTick=setInterval(()=>{ const s=Math.floor((Date.now()-t0)/1000); pill($('#vRec'),'live','REC '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0')); if(s>=600) r.stop(); },1000);
+};
+function openMedia(blob, kind, ext){
+  const name='homecam-'+kind+'-'+new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')+'.'+ext;
+  const url=URL.createObjectURL(blob); const isVid=blob.type.startsWith('video');
+  $('#mBody').innerHTML=isVid?'<video controls playsinline src="'+url+'"></video>':'<img alt="Snapshot" src="'+url+'">';
+  $('#mDl').href=url; $('#mDl').download=name;
+  const file=new File([blob],name,{type:blob.type});
+  const canShare=navigator.canShare&&navigator.canShare({files:[file]});
+  $('#mShare').hidden=!canShare;
+  $('#mHint').textContent=canShare?'Save or share opens the share sheet. Choose Save Image or Save Video to put it in Photos.':'Use Download to keep this file.';
+  $('#mShare').onclick=()=>navigator.share({files:[file]}).catch(()=>{});
+  $('#mClose').onclick=()=>{ $('#media').hidden=true; $('#mBody').innerHTML=''; URL.revokeObjectURL(url); };
+  $('#media').hidden=false;
+}
+
+/* ---------------- routing ---------------- */
+document.querySelectorAll('.back').forEach(b=>b.onclick=async()=>{
+  if(!$('#cam').hidden && cam.stream){ if(!await ask('Stop the camera and go back?')) return; stopCamera(); }
+  if(!$('#view').hidden){ if(vw.active || $('#vPair').hidden){ showPair(); return; } stopViewer(); }
+  history.replaceState(null,'',location.pathname+location.search); show('home');
+});
+$('#goCam').onclick=()=>{ history.replaceState(null,'','#camera'); show('cam'); };
+$('#goView').onclick=()=>{ history.replaceState(null,'','#watch'); openViewer(); };
+function route(){
+  const h=location.hash;
+  const pair=parsePair(h);
+  if(pair){ saveCam(pair); history.replaceState(null,'',location.pathname+location.search+'#watch'); show('view'); vw.cam=savedCams()[pair.code]; startViewer(); return; }
+  if(h==='#watch') return openViewer();
+  if(h==='#camera') return show('cam');
+  show('home');
+}
+addEventListener('hashchange',()=>{ if(parsePair(location.hash)) route(); });
+if(!window.Peer){ document.body.insertAdjacentHTML('afterbegin','<div class="card" style="margin:16px">Could not load the connection library. Check the internet connection and reload.</div>'); }
+route();
+}
+</script>
+</body>
+</html>
