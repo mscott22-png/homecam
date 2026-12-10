@@ -157,6 +157,7 @@ ol.tips{margin:0;padding-left:20px;color:var(--dim);font-size:15px}ol.tips li{ma
     <div class="codebox"><div id="qr"></div>
      <div><div class="kv">Camera code<b id="camCode"></b>PIN<b id="camPin"></b></div>
       <p class="hint">Scan the QR code with your other iPhone's Camera app, or send it the link.</p>
+      <p class="hint" id="camRelay"></p>
       <div class="row"><button id="camShare">Send link</button><button id="camCopy">Copy link</button></div>
      </div></div>
    </div>
@@ -370,6 +371,7 @@ $('#camStart').onclick = async () => {
 };
 function renderPairing(){
   $('#camCode').textContent=camId.code; $('#camPin').textContent=camId.pin;
+  $('#camRelay').textContent = extraIce().length ? 'Relay server: on. Viewing over cellular is supported.' : 'Relay server: off. Viewing over cellular may not connect.';
   const q=$('#qr'); q.innerHTML='';
   if(!window.QRCode){ q.textContent='Loading QR code…'; window.qrReady.then(ok=>{ if(ok) renderPairing(); else q.textContent='QR code unavailable. Use Send link.'; }); return; }
   { try{ new QRCode(q,{text:pairLink(),width:180,height:180,correctLevel:QRCode.CorrectLevel.L}); }catch(e){ q.textContent='Link too long for a QR code. Use Send link.'; } }
@@ -557,7 +559,7 @@ function startViewer(){
   vw.active=true; vw.retry=0; vw.events=[]; renderEvents(); connectViewer();
 }
 function teardownLinks(){
-  clearTimeout(vw.connTimer); clearTimeout(vw.retryTimer); if(vw.stopWatch) vw.stopWatch();
+  clearTimeout(vw.connTimer); clearTimeout(vw.slowTimer); clearTimeout(vw.retryTimer); if(vw.stopWatch) vw.stopWatch();
   stopTalk(); if(vw.rec) try{ vw.rec.stop(); }catch(e){}
   try{ vw.call&&vw.call.close(); }catch(e){} try{ vw.conn&&vw.conn.close(); }catch(e){} try{ vw.peer&&vw.peer.destroy(); }catch(e){}
   vw.peer=vw.conn=vw.call=null; vw.live=false;
@@ -586,10 +588,12 @@ async function connectViewer(){
     if(e.type==='peer-unavailable'){ unavailable=true; retryLater('The camera is offline.','Check that the old iPhone has HomeCam open and its screen on.'); }
     else retryLater('Network problem ('+e.type+').');
   });
+  const hasRelay = !!((ci.ice&&ci.ice.length)||extraIce().length);
+  vw.slowTimer=setTimeout(()=>{ if(!vw.live&&p===vw.peer&&!unavailable) setV('Still connecting…', hasRelay?'Trying the relay server. This can take a few seconds on cellular.':'This is taking longer than usual.','warn'); },7000);
   vw.connTimer=setTimeout(()=>{
     if(vw.live||unavailable||p!==vw.peer) return;
-    retryLater("Can't get the video through this network.", vw.gotWelcome||!(vw.conn&&vw.conn.open) ? 'The camera is online, but the networks on each end are blocking a direct link. Add a free TURN relay on the camera phone (Settings), then pair again.' : '');
-  },25000);
+    retryLater("Can't get the video through this network.", hasRelay ? 'The relay server did not answer. Check that its details are right on the camera phone (Settings), then pair again.' : 'The camera is online, but this network blocks a direct link. Set up the relay server on the camera phone, then scan its QR code again.');
+  },18000);
 }
 function retryLater(title, sub){
   if(!vw.active) return;
@@ -701,13 +705,22 @@ $('#goCam').onclick=()=>{ history.replaceState(null,'','#camera'); show('cam'); 
 $('#goView').onclick=()=>{ history.replaceState(null,'','#watch'); openViewer(); };
 function route(){
   const h=location.hash;
+  // relay setup link: #ice=<base64 JSON array>. Saved on this phone only; the hash never reaches the server.
+  const im=h.match(/^#ice=([A-Za-z0-9_-]+)$/);
+  if(im){
+    let ice=null; try{ ice=JSON.parse(b64d(im[1])); }catch(e){}
+    history.replaceState(null,'',location.pathname+location.search+'#camera'); show('cam');
+    if(Array.isArray(ice)&&ice.length&&ice.every(x=>x&&x.urls)){ LS.set('ice',ice); toast('Relay server saved on this phone. Tap Start camera.',5000); }
+    else toast('That relay setup link is not valid.',5000);
+    return;
+  }
   const pair=parsePair(h);
   if(pair){ saveCam(pair); history.replaceState(null,'',location.pathname+location.search+'#watch'); show('view'); vw.cam=savedCams()[pair.code]; startViewer(); return; }
   if(h==='#watch') return openViewer();
   if(h==='#camera') return show('cam');
   show('home');
 }
-addEventListener('hashchange',()=>{ if(parsePair(location.hash)) route(); });
+addEventListener('hashchange',()=>{ if(parsePair(location.hash)||/^#ice=/.test(location.hash)) route(); });
 window.peerReady.then(ok=>{ if(!ok) document.body.insertAdjacentHTML('afterbegin','<div class="card" style="margin:16px">Could not load the connection library. Check the internet connection and reload.</div>'); });
 route();
 })();
